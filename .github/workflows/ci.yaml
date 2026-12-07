@@ -1,0 +1,76 @@
+# 자동 검사 (10주차 · 14주차): PR과 push마다 서버 · 앱을 검사하고 결과표를 Actions Summary에 남긴다.
+# 예시(mock) AI와 메모리 DB만 쓰므로 비밀값이 필요 없다.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            idea-helper/server/package-lock.json
+            idea-helper/app/package-lock.json
+
+      - name: Install server
+        working-directory: idea-helper/server
+        run: npm ci
+
+      - name: Typecheck server
+        working-directory: idea-helper/server
+        run: npm run typecheck
+
+      - name: Test server
+        working-directory: idea-helper/server
+        shell: bash   # pipefail: 테스트가 실패하면 tee를 거쳐도 실패
+        run: npm test 2>&1 | tee test-result.log
+
+      - name: Show test result
+        if: always()
+        working-directory: idea-helper/server
+        shell: bash
+        run: |
+          [ -f test-result.log ] || exit 0
+          count() { grep -E "^(ℹ|#) $1 " test-result.log | tail -1 | awk '{print $3}'; }
+          {
+            echo "### 서버 테스트 결과"
+            echo "| 전체 | 통과 | 실패 | 건너뜀 |"
+            echo "|---|---|---|---|"
+            echo "| $(count tests) | $(count pass) | $(count fail) | $(count skipped) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-result
+          path: idea-helper/server/test-result.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Install app
+        working-directory: idea-helper/app
+        run: npm ci
+
+      - name: Typecheck app
+        working-directory: idea-helper/app
+        run: npm run typecheck
+
+      - name: Lint app
+        working-directory: idea-helper/app
+        run: npm run lint

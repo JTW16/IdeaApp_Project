@@ -74,8 +74,8 @@ docx/pdf 읽는 법(이 환경에 도구가 없을 때): `unzip -p 파일.docx w
 필요: Node.js 20 이상(원래 PC는 v24), Git, Chrome.
 
 ```bash
-git clone https://github.com/JTW16/IdeaApp.git
-cd IdeaApp/idea-helper/server && npm install
+git clone https://github.com/JTW16/IdeaApp_Project.git
+cd IdeaApp_Project/idea-helper/server && npm install
 cd ../app && npm install
 ```
 
@@ -99,7 +99,7 @@ Claude Code 데스크톱 앱이면 `.claude/launch.json`의 `idea-server`, `idea
 | 명령 | 하는 일 | 주의 |
 |---|---|---|
 | `npm run dev` / `npm start` | 서버 (dev는 파일 바뀌면 재시작) | 켤 때 새 단어 추가 + 남은 벡터를 백그라운드 계산. 발표 당일 서버 여는 법은 `idea-helper/팀원_안내.md`의 '1. 시연 가이드' |
-| `npm test` | 테스트 18개 (예시 AI, 메모리 DB) | Gemini · Supabase 안 씀 |
+| `npm test` | 테스트 56개: `flow` 7 · `fixes` 11 (흐름 · 수정 사항) + `unit` 15 (순수 함수 · 호출 제한) + `api` 23 (입력 검증 · 오류 코드 · 피드 · 공유 · 제한) (예시 AI, 메모리 DB) | Gemini · Supabase 안 씀 |
 | `npm run typecheck` | 타입 검사 | |
 | `npm run check` | 시연 직전 점검(서버 · DB · 벡터 · 피드 · Gemini 1회 호출) | 서버가 켜져 있어야 함, Gemini 1회 사용 |
 | `npm run demo` | **시연 데이터 초기화**: 아이디어 · 피드 · 사용자 · 나만의 카테고리를 지우고 실제 AI로 피드 7~8개 채움 | ⚠ 지금은 **Supabase 데이터를 지운다**. Gemini 약 11~14회. 서버를 끄고 실행 |
@@ -109,7 +109,7 @@ Claude Code 데스크톱 앱이면 `.claude/launch.json`의 `idea-server`, `idea
 
 ## 7. 현재 상태 (2026-10-19)
 
-- 서버 테스트 18개 · 타입 검사 · 앱 lint 통과.
+- 서버 테스트 56개 · 타입 검사 · 앱 lint 통과.
 - DB: Supabase(서울) 연결 완료. 리롤 평균 27ms(목표 0.5초), 피드 26ms.
 - 단어 2,311개 (음식 개발 309 · 프로그램 개발 289 · 공모전 주제선정 265 + 매칭용 일반 단어 1,480, `server/src/seed-words.ts`). 벡터 2,311개 모두 계산 완료(10-19).
 - 10-19 `npm run demo`로 다시 채움: 피드 글 8개(실제 AI), 나만의 카테고리 3개(캠핑 요리 · 여행 앱 · 카페 창업). 이전 데이터 백업은 `server/.data/supabase-backup-20261019.json`(Git에 없음, 원래 PC에만).
@@ -142,7 +142,10 @@ Claude Code 데스크톱 앱이면 `.claude/launch.json`의 `idea-server`, `idea
 
 | 파일 | 내용 |
 |---|---|
-| `server/src/app.ts` | 모든 API(익명 인증, 카테고리, 뽑기 · 방향성, 창조(캐시), 만드는 법, 나만의 카테고리, 공유 · 피드 · 반응, 공유 웹 페이지, `/health` 집계) |
+| `server/src/app.ts` | 서버 조립: CORS · JWT, 공통 오류 응답, routes 등록 (11-11에 600줄 한 파일에서 나눔) |
+| `server/src/routes/*.ts` | 화면별 API: `health` · `auth` · `categories`(01 · 01-1) · `words`(02) · `ideas`(03 창조 캐시 · 04 다시 조합 · 05-1 만드는 법) · `posts`(06 공유 · 07 피드 · 반응) · `share-page`(공유 웹 페이지) |
+| `server/src/context.ts`, `common.ts` | 여러 API가 함께 쓰는 것(토큰 확인 · 호출 제한 · `/health` 집계 · DB 조회 · `aiIdea` · 연관 단어 매칭) / 순수 함수(`AppError` · 금칙어 · 음식 판별 · 조합 키). 테스트가 쓰는 `hasBanned` · `recipeKind`는 `app.ts`에서도 그대로 export |
+| `idea-helper/README.md`의 'API' 절 | API 명세: 목록 · 요청 · 응답 · 오류 코드 · 호출 제한. API를 바꾸면 여기와 `shared/api.ts`를 같이 고친다 |
 | `server/src/ai.ts` | Gemini 생성 · 임베딩, 예비 모델 · 재시도 · 한도 처리, 예시(mock) AI |
 | `server/src/db.ts` | PGlite / PostgreSQL(Supabase SSL) 연결, 마이그레이션, `copyAll` |
 | `server/src/seed.ts`, `seed-words.ts` | 단어 풀 동기화(새 단어만), 벡터 계산(묶음 · 이어서) |

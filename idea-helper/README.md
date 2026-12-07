@@ -25,7 +25,7 @@ idea-helper/
 | 아키텍처 결정 | 구현 |
 |---|---|
 | 클라이언트: React Native (Expo) + TypeScript, 기기 저장은 SQLite | `app/` (Expo SDK 57). 저장한 아이디어는 `expo-sqlite`, 웹 미리보기에서는 localStorage |
-| 서버: Node.js (TypeScript) + Fastify | `server/src/app.ts` |
+| 서버: Node.js (TypeScript) + Fastify | `server/src/app.ts`(서버 조립) + `server/src/routes/`(화면별 API) — 아래 'API' 절 |
 | DB: PostgreSQL + pgvector | `server/src/schema.sql`. **Supabase**(관리형 PostgreSQL)를 DB로만 씀 — `DATABASE_URL`에 주소를 넣으면 연결, 비우면 내장 PostgreSQL(PGlite + pgvector)로 바로 실행 |
 | 인증: 로그인 없음, 서버가 익명 토큰(JWT) 발급 | `POST /auth/anonymous` — 앱이 첫 실행 때 기기 ID로 자동 발급 |
 | AI: Gemini Flash 계열, 같은 조합이 DB에 없을 때만 호출 | `server/src/ai.ts`. 키가 없으면 **예시 모드(mock)** 로 동작 |
@@ -156,17 +156,111 @@ AI 한도 초과 안내, 앱에서 취소하면 AI 호출 중단, `/health`의 A
 
 ## API (아키텍처 설계서 STEP 4)
 
-| 요청 | 화면 |
+요청 · 응답 타입은 앱과 서버가 함께 쓰는 [`shared/api.ts`](shared/api.ts)가 기준입니다. 이 절과 다르면 그 파일이 맞습니다.
+
+### 코드 위치 (`server/src/`)
+
+| 파일 | 내용 |
 |---|---|
-| `POST /auth/anonymous` | 앱 처음 실행 |
-| `GET /categories` | 01 |
-| `POST /words/draw` | 02 뽑기 · 다시 뽑기 · 방향성 |
-| `POST /ideas` | 02 → 03 '창조' (DB 먼저, 없을 때만 AI) |
-| `POST /ideas/{id}/recombine` | 04 '다시 조합하기' (누를 때마다 AI, 이미 나온 결과와 겹치지 않게. 조합 키 뒤에 `#임의값`을 붙여 저장 → '창조'의 같은 조합 재사용은 원래 결과 그대로) |
-| `POST /ideas/{id}/recipe` | 05-1 |
-| `POST /categories/preview`, `POST /categories` | 01-1 |
-| `POST /shares`, `GET /s/{코드}` | 06 '링크 복사', 공유 링크 웹 페이지 |
-| `POST /posts`, `GET /posts`, `PUT /posts/{id}/reaction` | 06 '피드에 올리기', 07 |
+| `app.ts` | 서버 조립: CORS · JWT 등록, 공통 오류 응답, 아래 routes 등록 |
+| `context.ts` | 여러 API가 함께 쓰는 것: 토큰 확인 · 호출 제한 · `/health` 집계 · DB 조회 · AI 아이디어 생성 · 연관 단어 매칭 |
+| `common.ts` | 오류 클래스(`AppError`) · 금칙어 · 음식 판별 · 조합 키 등 순수 함수 |
+| `routes/health.ts` | `GET /health`, `GET /` |
+| `routes/auth.ts` | `POST /auth/anonymous` |
+| `routes/categories.ts` | `GET /categories`, `POST /categories/preview`, `POST /categories` |
+| `routes/words.ts` | `POST /words/draw` |
+| `routes/ideas.ts` | `POST /ideas`, `POST /ideas/{id}/recombine`, `POST /ideas/{id}/recipe` |
+| `routes/posts.ts` | `POST /shares`, `POST /posts`, `GET /posts`, `PUT /posts/{id}/reaction` |
+| `routes/share-page.ts` | `GET /s/{코드}` (공유 링크 웹 페이지) |
+
+### 공통 규칙
+
+- 주소: 로컬은 `http://localhost:4000`. 요청 · 응답은 JSON (`GET /s/{코드}`만 HTML).
+- 인증: 🔒 표시 API는 `Authorization: Bearer {token}` 헤더가 필요합니다. 토큰은 `POST /auth/anonymous`로 받고 30일 유효합니다. 토큰이 없거나 만료되었거나 DB에 없는 사용자면 401 → 앱이 자동으로 다시 발급받습니다.
+- 정의되지 않은 필드를 보내면 400입니다.
+- 오류는 모두 같은 모양입니다: `{ "error": { "code": "IDEA_NOT_FOUND", "message": "아이디어를 찾을 수 없습니다" } }`
+
+### 목록
+
+| | 메서드 · 경로 | 화면 | 하는 일 |
+|---|---|---|---|
+| | `GET /health` | 점검 | DB 종류, AI 모드(gemini · mock), 단어 벡터 계산 수, AI 생성 · DB 재사용 집계(`stats`) |
+| | `GET /` | 점검 | 서버 이름과 AI 모드 |
+| | `POST /auth/anonymous` | 앱 처음 실행 | 기기 ID로 익명 토큰 발급 (같은 기기면 같은 사용자) |
+| 🔒 | `GET /categories` | 01 | 기본 카테고리 + 나만의 카테고리(많이 쓴 순 12개) |
+| 🔒 | `POST /categories/preview` | 01-1 | 이름으로 연관 단어 미리보기 · 중복 확인 (저장 안 함) |
+| 🔒 | `POST /categories` | 01-1 | 나만의 카테고리 추가 (중복이면 기존 카테고리) |
+| 🔒 | `POST /words/draw` | 02 | 단어 뽑기 · 다시 뽑기 · 방향성 |
+| 🔒 | `POST /ideas` | 02 → 03 '창조' | 같은 조합은 DB에서, 없을 때만 AI |
+| 🔒 | `POST /ideas/{id}/recombine` | 04 '다시 조합하기' | 같은 단어로 다른 아이디어 (누를 때마다 AI, 이미 나온 결과와 겹치지 않게. 조합 키 뒤에 `#임의값`을 붙여 저장 → '창조'의 같은 조합 재사용은 원래 결과 그대로) |
+| 🔒 | `POST /ideas/{id}/recipe` | 05-1 | 만드는 법 (한 번 만들면 DB에서) |
+| 🔒 | `POST /shares` | 06 '링크 복사' | 공유 링크 만들기 (피드에는 안 나옴) |
+| 🔒 | `POST /posts` | 06 '피드에 올리기' | 피드에 글 올리기 (이미 올렸으면 기존 글) |
+| 🔒 | `GET /posts` | 07 | 피드 목록 |
+| 🔒 | `PUT /posts/{id}/reaction` | 07 | 반응 남기기 · 바꾸기 · 취소 |
+| | `GET /s/{코드}` | 공유 링크 | 앱 없이 읽는 웹 페이지 |
+
+### 요청과 응답
+
+| API | 요청 | 응답 |
+|---|---|---|
+| `POST /auth/anonymous` | `{ deviceId }` — 8~100자, 영문 · 숫자 · `_` · `-` | `{ userId, nickname, token, expiresAt }` |
+| `GET /categories` | 없음 | `{ defaults: Category[], userMade: Category[] }`, `Category = { id, name, kind: 'default' \| 'user', useCount }` |
+| `POST /categories/preview` | `{ name }` — 정리 후 2~20자 | `{ name, duplicate: { id, name } \| null, matchedCount, examples: string[] (최대 9개), canCreate }` — 중복이 없고 연관 단어 10개 이상이면 `canCreate: true` |
+| `POST /categories` | `{ name }` | `{ category: { id, name }, existed, matchedCount }` — 이미 있으면 `existed: true` |
+| `POST /words/draw` | `{ categoryId, fixedWordIds: number[] (0~2개), excludeWordIds?: number[] (최대 10개), direction?: string (50자 이내) }` | `{ words: Word[] (3 − 고정 개수), notice? }`, `Word = { id, text }`. 방향성 단어가 부족하면 `notice: 'NARROW_DIRECTION'`, 방향성 계산 실패면 `'DIRECTION_UNAVAILABLE'` (둘 다 방향성 없이 뽑음) |
+| `POST /ideas` | `{ categoryId, wordIds: number[] (서로 다른 3개), direction?: string (50자 이내) }` | `{ idea: Idea, fromCache }` — DB에서 꺼냈으면 `fromCache: true` (AI 호출 0회) |
+| `POST /ideas/{id}/recombine` | 없음 | `{ idea: Idea, fromCache: false }` |
+| `POST /ideas/{id}/recipe` | 없음 | `{ recipe: Recipe, fromCache }`, `Recipe = { ideaId, kind: 'food' \| 'plan', feasible, summary: { time, difficulty, amount }, ingredients: string[], steps: string[] }` — 음식 카테고리면 `food`(재료 · 만드는 순서), 아니면 `plan`(준비물 · 실행 단계) |
+| `POST /shares` | `{ ideaId }` | `{ shareCode, url }` — `url`은 `PUBLIC_BASE_URL/s/{코드}` |
+| `POST /posts` | `{ ideaId }` | `{ post: Post, alreadyPosted }` |
+| `GET /posts` | 쿼리 `?sort=latest&cursor=20` — `sort`는 `latest`(기본) 또는 `popular`, 처음엔 `cursor` 없이 | `{ posts: Post[] (20개씩), nextCursor: string \| null }` — 다음 쪽은 `nextCursor`를 그대로 `cursor`에 넣음. popular는 좋아요 많은 순 |
+| `PUT /posts/{id}/reaction` | `{ kind: 'like' \| 'meh' \| 'dislike' \| null }` — `null`이면 취소 | `{ counts: { like, meh, dislike }, myReaction }` |
+
+`Idea = { id, categoryId, categoryName, title, content, words: Word[], direction, createdAt }`
+
+`Post = { id, ideaId, nickname, categoryName, createdAt, title, content, words: Word[], counts, myReaction, mine }` — `mine`은 내가 올린 글
+
+### 오류 코드
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `BAD_REQUEST` | 필수 값이 없거나 형식이 틀림, 잘못된 아이디어 번호 |
+| 400 | `DIRECTION_TOO_LONG` | 방향성이 50자를 넘음 |
+| 400 | `INVALID_FIXED` · `INVALID_WORDS` | 고정한 단어 · 단어 3개가 그 카테고리에 없음 |
+| 400 | `INVALID_NAME` | 카테고리 이름이 2~20자가 아니거나 금칙어 포함 |
+| 401 | `UNAUTHORIZED` | 토큰 없음 · 만료 · DB에 없는 사용자 |
+| 403 | `OWN_POST` | 내 글에 반응 |
+| 404 | `CATEGORY_NOT_FOUND` · `IDEA_NOT_FOUND` · `POST_NOT_FOUND` | 없는 카테고리 · 없거나 숨겨진 아이디어 · 없는 피드 글 |
+| 422 | `NOT_ENOUGH_WORDS` | 카테고리 단어가 3개 미만, 나만의 카테고리의 연관 단어가 10개 미만 |
+| 429 | `RATE_LIMITED` | 호출 제한 초과 (아래 표) |
+| 429 | `AI_QUOTA` | Gemini 사용 한도 초과 |
+| 502 · 504 | `AI_*` | AI가 답을 못 줌 · 결과가 비었거나 금칙어 포함(502), 시간 초과(504) |
+| 500 | `SERVER_ERROR` | 그 밖의 서버 오류 |
+
+### 호출 제한 (`server/.env`로 바꿀 수 있음)
+
+| 대상 | 기본값 | 환경 변수 |
+|---|---|---|
+| 익명 토큰 발급 | IP당 시간당 30회 | `LIMIT_AUTH_PER_HOUR` |
+| AI 생성 (새 조합의 창조 · 다시 조합하기 · 새 만드는 법) | 사용자당 분당 12회 | `LIMIT_AI_PER_MINUTE` |
+| 나만의 카테고리 미리보기 | 사용자당 분당 20회 | `LIMIT_PREVIEW_PER_MINUTE` |
+| 나만의 카테고리 추가 | 사용자당 하루 5개 | `LIMIT_CATEGORIES_PER_DAY` |
+| 피드에 올리기 / 링크 만들기 | 사용자당 분당 5회 / 10회 | `LIMIT_POSTS_PER_MINUTE` |
+
+DB에서 꺼내는 경우(같은 조합 · 이미 만든 만드는 법)는 AI 호출 제한에 세지 않습니다.
+
+### 직접 호출해 보기
+
+```bash
+curl -X POST http://localhost:4000/auth/anonymous -H "Content-Type: application/json" -d '{"deviceId":"test-device-1"}'
+```
+
+```bash
+curl http://localhost:4000/categories -H "Authorization: Bearer {위에서 받은 token}"
+```
+
+새 조합의 `POST /ideas` · `recombine` · 새 `recipe`는 키가 있으면 실제 Gemini를 호출합니다(비용). 모든 API의 동작은 `server/test/`의 테스트(`npm test`, 예시 AI · 메모리 DB)로 확인할 수 있습니다.
 
 ## 만들지 않은 것 (문서에서 미정 · 범위 밖)
 
