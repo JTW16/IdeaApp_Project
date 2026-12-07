@@ -13,6 +13,7 @@ import { wordRoutes } from './routes/words.js';
 import { ideaRoutes } from './routes/ideas.js';
 import { postRoutes } from './routes/posts.js';
 import { sharePageRoutes } from './routes/share-page.js';
+import { webRoutes } from './routes/web.js';
 
 // 예전부터 app.ts에서 가져다 쓰던 이름 (테스트 등)
 export { AppError, comboKey, hasBanned, normalizeText, recipeKind } from './common.js';
@@ -20,7 +21,17 @@ export type { AppDeps } from './context.js';
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config, quiet } = deps;
-  const app = Fastify({ logger: quiet || process.env.NODE_ENV === 'test' ? false : { level: 'info' } });
+  const base = config.basePath;
+  const app = Fastify({
+    logger: quiet || process.env.NODE_ENV === 'test' ? false : { level: 'info' },
+    trustProxy: config.trustProxy ? (_addr: string, hop: number) => hop < config.trustProxy : false,
+    rewriteUrl: (req) => {
+      const url = req.url ?? '/';
+      if (!base || !(url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`))) return url;
+      const rest = url.slice(base.length);
+      return rest.startsWith('/') ? rest : `/${rest}`;
+    },
+  });
 
   await app.register(cors, { origin: true, methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'] });
   await app.register(jwt, { secret: config.jwtSecret });
@@ -45,13 +56,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   const ctx = createContext(app, deps);
-  healthRoutes(app, ctx);      // GET /health, GET /
+  healthRoutes(app, ctx);      // GET /health, GET /common/health, GET /
   authRoutes(app, ctx);        // 00 POST /auth/anonymous
   categoryRoutes(app, ctx);    // 01 · 01-1 /categories
   wordRoutes(app, ctx);        // 02 POST /words/draw
   ideaRoutes(app, ctx);        // 03 · 04 · 05-1 /ideas
   postRoutes(app, ctx);        // 06 · 07 /shares, /posts
   sharePageRoutes(app, ctx);   // 공유 링크 웹 페이지 GET /s/:code
+  if (config.webDir) webRoutes(app, config.webDir); // (배포) 앱 화면
 
   return app;
 }

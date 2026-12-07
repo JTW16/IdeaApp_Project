@@ -165,7 +165,8 @@ AI 한도 초과 안내, 앱에서 취소하면 AI 호출 중단, `/health`의 A
 | `app.ts` | 서버 조립: CORS · JWT 등록, 공통 오류 응답, 아래 routes 등록 |
 | `context.ts` | 여러 API가 함께 쓰는 것: 토큰 확인 · 호출 제한 · `/health` 집계 · DB 조회 · AI 아이디어 생성 · 연관 단어 매칭 |
 | `common.ts` | 오류 클래스(`AppError`) · 금칙어 · 음식 판별 · 조합 키 등 순수 함수 |
-| `routes/health.ts` | `GET /health`, `GET /` |
+| `routes/health.ts` | `GET /health`, `GET /common/health`(배포 확인), `GET /` |
+| `routes/web.ts` | (배포) 앱 웹 빌드 함께 보여 주기 |
 | `routes/auth.ts` | `POST /auth/anonymous` |
 | `routes/categories.ts` | `GET /categories`, `POST /categories/preview`, `POST /categories` |
 | `routes/words.ts` | `POST /words/draw` |

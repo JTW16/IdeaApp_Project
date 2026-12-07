@@ -74,3 +74,76 @@ jobs:
       - name: Lint app
         working-directory: idea-helper/app
         run: npm run lint
+
+  image:
+    name: Build image and deploy to dev
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev   # 시크릿은 dev에 push할 때만 쓴다
+    env:
+      REGISTRY_HOST: ${{ vars.DEV_REGISTRY_HOST || 'docker.minq.live' }}
+      REGISTRY_NAMESPACE: ${{ vars.DEV_REGISTRY_NAMESPACE || 'team5' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # PR에서도 이미지가 만들어지는지는 확인한다 (올리지는 않음)
+      - name: Build image
+        run: docker build -t app:${{ github.sha }} idea-helper
+
+      - name: Start image and check health
+        run: |
+          docker run -d --name app -p 8080:8080 app:${{ github.sha }}
+          for i in $(seq 1 60); do
+            curl -fs http://localhost:8080/team5/common/health | jq -e '.status == "ok" and .database == "up"' && exit 0
+            sleep 2
+          done
+          docker logs app
+          exit 1
+
+      - name: Check deploy settings
+        id: settings
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          REGISTRY_USER: ${{ secrets.DEV_REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.DEV_REGISTRY_PASSWORD }}
+          DEPLOY_TOKEN: ${{ secrets.DEV_DEPLOY_TOKEN }}
+        run: |
+          if [ -n "$REGISTRY_USER" ] && [ -n "$REGISTRY_PASSWORD" ] && [ -n "$DEPLOY_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::배포하지 않았습니다: dev 환경 시크릿이 등록되지 않았습니다"
+            echo "### 배포 안 함: dev 환경 시크릿(DEV_REGISTRY_USER · DEV_REGISTRY_PASSWORD · DEV_DEPLOY_TOKEN) 미등록" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Push image
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          REGISTRY_USER: ${{ secrets.DEV_REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.DEV_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ "$REGISTRY_NAMESPACE" == team5 ]]
+          IMAGE="$REGISTRY_HOST/$REGISTRY_NAMESPACE/idea-support-server"
+          echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+          for tag in latest "dev-$GITHUB_SHA"; do
+            docker tag "app:$GITHUB_SHA" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          echo "CONTAINER_IMAGE=$IMAGE:dev-$GITHUB_SHA" >> "$GITHUB_ENV"
+
+      - name: Deploy team app and check health
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          DEPLOY_URL: ${{ vars.DEV_DEPLOY_URL || 'https://daelim.minq.live/_cd/team5' }}
+          DEPLOY_TOKEN: ${{ secrets.DEV_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_URL" == "https://daelim.minq.live/_cd/$REGISTRY_NAMESPACE" ]]
+          jq -n --arg image "$CONTAINER_IMAGE" --arg revision "$GITHUB_SHA" '{image:$image,revision:$revision}' > request.json
+          curl --silent --show-error --fail-with-body --max-time 1500 \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" -H 'Content-Type: application/json' \
+            --data-binary @request.json "$DEPLOY_URL" > result.json
+          jq -e '.status == "deployed" or .status == "unchanged"' result.json
+          curl --silent --show-error --fail "https://daelim.minq.live/$REGISTRY_NAMESPACE/common/health" | jq -e '.status == "ok" and .database == "up"'
+          echo "### 배포 완료: https://daelim.minq.live/$REGISTRY_NAMESPACE/" >> "$GITHUB_STEP_SUMMARY"
