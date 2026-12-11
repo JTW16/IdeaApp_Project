@@ -1,0 +1,11 @@
+**/node_modules
+**/.env
+**/.env.*
+**/.data
+**/.expo
+**/dist
+**/web-build
+**/*.log
+**/*.csv
+**/*.pem
+**/*.key

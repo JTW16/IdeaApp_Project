@@ -9,7 +9,7 @@
     "demo": "tsx src/demo.ts",
     "check": "tsx src/check.ts",
     "db:copy": "tsx src/db-copy.ts",
-    "test": "node --import tsx --test test/flow.test.ts test/fixes.test.ts",
+    "test": "node --import tsx --test test/flow.test.ts test/fixes.test.ts test/unit.test.ts test/api.test.ts test/deploy.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",

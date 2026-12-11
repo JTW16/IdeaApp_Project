@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : d);
 const optNum = (v: string | undefined) => (v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
@@ -13,7 +14,14 @@ export const config = {
   /** (선택) DB 서버 인증서 파일 경로. Supabase 대시보드 Database 설정에서 받을 수 있다. 없으면 암호화만 한다. */
   databaseSslCa: process.env.DATABASE_SSL_CA || '',
   pgliteDir: process.env.PGLITE_DIR || './.data/pglite',
-  jwtSecret: process.env.JWT_SECRET || 'dev-only-secret-change-me',
+  // 배포(NODE_ENV=production)에서 값이 없으면 켤 때마다 임의 값 → 앱은 401을 받으면 토큰을 다시 발급받는다
+  jwtSecret: process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? randomUUID() : 'dev-only-secret-change-me'),
+  /** (배포) 앱 웹 빌드 폴더. 있으면 서버가 화면까지 함께 보여 준다 */
+  webDir: process.env.WEB_DIR || '',
+  /** (배포) 주소 앞부분(예: /team5). 프록시가 떼지 않고 넘겨도 동작하게 서버가 떼어 낸다 */
+  basePath: (process.env.BASE_PATH || '').replace(/\/$/, ''),
+  /** (배포) 앞단 프록시 개수. 호출 제한이 프록시가 아니라 실제 접속자 IP를 보게 한다 */
+  trustProxy: num(process.env.TRUST_PROXY, 0),
   tokenDays: num(process.env.TOKEN_DAYS, 30),
   /** 공유 링크에 쓰는 서버 주소 */
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, ''),
