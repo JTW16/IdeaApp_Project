@@ -19,7 +19,8 @@ WORKDIR /srv/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci
 # deploy.env는 없을 수도 있다 (package.json이 함께 있어 COPY가 실패하지 않음)
-COPY server/package.json server/deploy.env* ./
+# 서버는 node 사용자로 돈다 → 주인을 node로 (안 하면 root 소유 600 파일이라 못 읽고 조용히 예시 AI로 뜬다, 12-16)
+COPY --chown=node:node server/package.json server/deploy.env* ./
 COPY server/src ./src
 COPY server/tsconfig.json ./
 COPY shared ../shared
