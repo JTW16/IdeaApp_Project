@@ -1,0 +1,34 @@
+# Argo CD에 5팀 프로젝트와 앱을 등록한다. (1팀의 classroom-team1 과 같은 모양)
+#   kubectl --context classroom-team5 apply -f deploy/classroom-eks/argocd/team5.yaml
+# 프로젝트: 이 저장소만 읽고 team5 공간에만 띄울 수 있게 제한한다.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: classroom-team5
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/JTW16/IdeaApp_Project.git
+  destinations:
+    - name: in-cluster
+      namespace: team5
+      server: https://kubernetes.default.svc
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: classroom-team5
+  namespace: argocd
+spec:
+  project: classroom-team5
+  source:
+    repoURL: https://github.com/JTW16/IdeaApp_Project.git
+    targetRevision: main
+    path: deploy/classroom-eks/apps/team5
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team5
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
