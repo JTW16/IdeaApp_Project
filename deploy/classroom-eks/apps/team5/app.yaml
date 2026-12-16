@@ -39,10 +39,10 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 512Mi
             limits:
               cpu: "1"
-              memory: 768Mi
+              memory: 1536Mi   # 768Mi 에서 OOMKilled(12-16): 시작할 때 단어 벡터 · DB 준비로 메모리를 더 씀
           startupProbe:
             httpGet:
               path: /team5/common/health
