@@ -1,0 +1,78 @@
+# main 배포용 배포 설명서 (Argo CD가 읽는다). 우리 앱(앱 웹 + Node 서버) 한 개를 team5 공간에 띄운다.
+# 비밀값은 넣지 않는다. 값이 없으면 예시 AI + 컨테이너 안 DB로 동작한다(Pod를 교체하면 데이터가 사라짐).
+# 주의: 앱 웹이 BASE_PATH=/team5 로 만들어져 있어서 주소 경로는 /team5 이다 (Dockerfile).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idea-app
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 300
+  minReadySeconds: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: idea-app
+  template:
+    metadata:
+      labels:
+        app: idea-app
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000   # 이미지의 node 사용자(1000)가 /srv/data 에 쓸 수 있게
+      containers:
+        - name: idea-app
+          image: docker.minq.live/team5/idea-support-server:main
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: data
+              mountPath: /srv/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          startupProbe:
+            httpGet:
+              path: /team5/common/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /team5/common/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /team5/common/health
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: idea-app
+spec:
+  type: ClusterIP
+  selector:
+    app: idea-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
