@@ -117,3 +117,30 @@ test('RateLimiter: 기록이 5만 개를 넘으면 지난 창은 정리한다', 
   l.take('new', 1, MINUTE); // 크기가 50,001이 되는 순간 정리
   assert.equal((l as any).hits.size, 1);
 });
+
+test('AI 중계(배포본): 키 없이 중계 주소 · 토큰이 있으면 Gemini 대신 중계 함수로 보내고, 키는 보내지 않는다', async () => {
+  const { createAi } = await import('../src/ai.js');
+  const { config } = await import('../src/config.js');
+  const cfg = { ...config, gemini: { ...config.gemini, apiKey: '', relayUrl: 'https://relay.example/functions/v1/ai-relay', relayToken: 'relay-token' } };
+  // 토큰이 없으면 예시 AI
+  assert.equal(createAi({ ...cfg, gemini: { ...cfg.gemini, relayToken: '' } }).name, 'mock');
+  const ai = createAi(cfg);
+  assert.equal(ai.name, 'gemini');
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen.push({ url: String(url), headers: init.headers as Record<string, string> });
+    const text = JSON.stringify({ title: '중계 아이디어', content: '중계로 받은 설명.' });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const out = await ai.generateIdea({ categoryName: '음식 개발', words: ['감자', '치즈', '고추'], direction: '' });
+    assert.equal(out.title, '중계 아이디어');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, `https://relay.example/functions/v1/ai-relay/${config.gemini.model}:generateContent`);
+  assert.equal(seen[0].headers['x-relay-token'], 'relay-token');
+  assert.equal(seen[0].headers['x-goog-api-key'], undefined);
+});

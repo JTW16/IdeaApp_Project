@@ -27,6 +27,13 @@ export const config = {
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, ''),
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || '',
+    /**
+     * (배포) 키 대신 중계 함수로 Gemini를 부른다. 키는 중계 함수(Supabase Edge Function)에만 있고,
+     * 서버 이미지에는 중계 전용 토큰만 들어간다 (새도 바꾸면 끝, 할 수 있는 일은 Gemini 호출 두 종류뿐).
+     * GEMINI_API_KEY가 있으면 그쪽을 쓴다.
+     */
+    relayUrl: (process.env.AI_RELAY_URL || '').replace(/\/$/, ''),
+    relayToken: process.env.AI_RELAY_TOKEN || '',
     model: process.env.GEMINI_MODEL || 'gemini-3.5-flash',
     /** 주 모델이 붐비거나(503) 한도에 걸리면(429) 차례로 시도할 모델 (쉼표로 구분) */
     fallbackModels: (process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-flash-latest').split(',').map((s) => s.trim()).filter(Boolean),

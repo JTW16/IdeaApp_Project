@@ -75,6 +75,7 @@ docx/pdf 읽는 법(이 환경에 도구가 없을 때): `unzip -p 파일.docx w
 - 10-19 **04 '다시 조합하기'** (기획서의 '새로 생성' 대신): 같은 단어로 다른 아이디어, 누를 때마다 AI(개수 제한 없음), 새 결과가 맨 위 · 이전은 아래, 버튼은 [다시 뽑기 | 다시 조합하기] 나란히. 조합 키에 `#임의값`을 붙여 저장해 '창조'의 같은 조합 재사용(목표 4)은 그대로.
 - 10-19 Gemini 구독 요금제(Google AI Plus 등)는 **API 한도와 별개**라 도움 안 됨 → 사용자가 AI Studio에서 **결제 연결(유료 1등급, 선불 크레딧 ₩8,000, 자동 충전 꺼짐)**. 아이디어 1회 약 ₩10 · 만드는 법 약 ₩30이라 시연엔 충분.
 - 12-07 **기말 기준에 맞춰 배포 추가** (10-16의 'PC 브라우저 시연' 범위를 다시 넓힘): API를 화면별 파일로 나누고 테스트 57개, CI, Dockerfile, `locustfile.py`. 커밋은 `dev` 브랜치에만 있고 `main`에는 아직 없다.
+- 12-16 **교수님 피드백: 배포본도 실제 AI · DB를 쓰게 우회하고, main도 배포하라.** AI는 Supabase Edge Function 중계(`idea-helper/supabase/functions/ai-relay`, 키는 거기에만, 이미지엔 중계 토큰), DB는 배포 전용 계정 `team5_deploy`(자기 스키마만, `idea-helper/supabase/deploy-db.sql`). Actions가 dev 배포 때 `server/deploy.env`를 만들어 이미지에 넣는다. 설정 순서는 `idea-helper/README.md`의 '수업 배포본에 실제 AI · DB 연결하기'. main 배포(학교 쿠버네티스 + Argo CD)는 수업 서버 쪽 확인 3가지(Argo 등록 · 이미지 받기 권한 · main 주소)가 남음.
 - 12-07 역할: 지태웅은 만들고 배포(시크릿 · Re-run · `dev`→`main` PR · 브랜치 보호), 김민성은 확인 · 근거 수집 · 발표(`docs/기말/팀_역할분담.docx`).
 
 ## 5. 새 컴퓨터에서 시작하기
@@ -107,7 +108,7 @@ Claude Code 데스크톱 앱이면 `.claude/launch.json`의 `idea-server`, `idea
 | 명령 | 하는 일 | 주의 |
 |---|---|---|
 | `npm run dev` / `npm start` | 서버 (dev는 파일 바뀌면 재시작) | 켤 때 새 단어 추가 + 남은 벡터를 백그라운드 계산. 발표 당일 서버 여는 법은 `idea-helper/팀원_안내.md`의 '1. 시연 가이드' |
-| `npm test` | 테스트 57개: `flow` 7 · `fixes` 11 (흐름 · 수정 사항) + `unit` 15 (순수 함수 · 호출 제한) + `api` 23 (입력 검증 · 오류 코드 · 피드 · 공유 · 제한) + `deploy` 1 (`/team5` 경로 · `/common/health`) (예시 AI, 메모리 DB) | Gemini · Supabase 안 씀 |
+| `npm test` | 테스트 58개: `flow` 7 · `fixes` 11 (흐름 · 수정 사항) + `unit` 16 (순수 함수 · 호출 제한 · AI 중계) + `api` 23 (입력 검증 · 오류 코드 · 피드 · 공유 · 제한) + `deploy` 1 (`/team5` 경로 · `/common/health`) (예시 AI, 메모리 DB) | Gemini · Supabase 안 씀 |
 | `npm run typecheck` | 타입 검사 | |
 | `npm run check` | 시연 직전 점검(서버 · DB · 벡터 · 피드 · Gemini 1회 호출) | 서버가 켜져 있어야 함, Gemini 1회 사용 |
 | `npm run demo` | **시연 데이터 초기화**: 아이디어 · 피드 · 사용자 · 나만의 카테고리를 지우고 실제 AI로 피드 7~8개 채움 | ⚠ 지금은 **Supabase 데이터를 지운다**. Gemini 약 11~14회. 서버를 끄고 실행 |

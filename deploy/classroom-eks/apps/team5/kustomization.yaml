@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: team5
+resources:
+  - app.yaml
+# 이미지: 처음에는 main 태그. main에 합칠 때 Actions가 digest(지문)로 바꿔 적는다 (.github/workflows/ci.yaml)
+images:
+  - name: docker.minq.live/team5/idea-support-server
+    newTag: main
