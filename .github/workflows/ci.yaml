@@ -204,6 +204,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: dev   # AI 중계 토큰 · 배포 DB 주소가 dev 환경에 있어서 같이 쓴다 (12-16)
     permissions:
       contents: write
     env:
@@ -224,6 +225,33 @@ jobs:
             echo "::warning::main 이미지를 올리지 않았습니다: REGISTRY_USER · REGISTRY_PASSWORD 시크릿이 없습니다"
             echo "### main 이미지 안 올림: 시크릿 미등록" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # dev 배포와 같은 설정 파일: main 배포본도 실제 AI(중계 함수) · 배포 전용 DB 계정을 쓰게 한다.
+      # Gemini 키 · DB 관리자 비밀번호는 넣지 않는다. 값이 없으면 파일 없이 예시 AI로 만든다.
+      - name: Write deploy settings (AI relay, DB)
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          AI_RELAY_URL: ${{ vars.AI_RELAY_URL }}
+          AI_RELAY_TOKEN: ${{ secrets.AI_RELAY_TOKEN }}
+          DEPLOY_DATABASE_URL: ${{ secrets.DEPLOY_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          f=idea-helper/server/deploy.env
+          umask 077
+          : > "$f"
+          if [ -n "$AI_RELAY_URL" ] && [ -n "$AI_RELAY_TOKEN" ]; then
+            printf 'AI_RELAY_URL="%s"\nAI_RELAY_TOKEN="%s"\nEMBED_BATCH=100\nEMBED_PAUSE_MS=1000\n' "$AI_RELAY_URL" "$AI_RELAY_TOKEN" >> "$f"
+            echo "- main AI: 중계 함수로 Gemini 사용" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- main AI: 예시(mock) — AI_RELAY_URL 변수 · AI_RELAY_TOKEN 시크릿 없음" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$DEPLOY_DATABASE_URL" ]; then
+            printf 'DATABASE_URL="%s"\n' "$DEPLOY_DATABASE_URL" >> "$f"
+            echo "- main DB: 배포 전용 계정(외부 PostgreSQL)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- main DB: 컨테이너 안 PGlite — DEPLOY_DATABASE_URL 시크릿 없음" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          [ -s "$f" ] || rm "$f"
 
       - name: Build and push main image
         if: steps.settings.outputs.ready == 'true'
