@@ -93,6 +93,7 @@ jobs:
       #   DEPLOY_DATABASE_URL = 배포 전용 DB 계정(자기 스키마만 씀, idea-helper/supabase/deploy-db.sql)
       # 값이 없으면 파일을 만들지 않고 예전처럼 예시 AI + 컨테이너 안 DB로 배포한다.
       - name: Write deploy settings (AI relay, DB)
+        id: deploycfg
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         env:
           AI_RELAY_URL: ${{ vars.AI_RELAY_URL }}
@@ -106,6 +107,7 @@ jobs:
           if [ -n "$AI_RELAY_URL" ] && [ -n "$AI_RELAY_TOKEN" ]; then
             printf 'AI_RELAY_URL="%s"\nAI_RELAY_TOKEN="%s"\nEMBED_BATCH=100\nEMBED_PAUSE_MS=1000\n' "$AI_RELAY_URL" "$AI_RELAY_TOKEN" >> "$f"
             echo "- AI: 중계 함수로 Gemini 사용" >> "$GITHUB_STEP_SUMMARY"
+            echo "ai=gemini" >> "$GITHUB_OUTPUT"
           else
             echo "- AI: 예시(mock) — AI_RELAY_URL 변수 · AI_RELAY_TOKEN 시크릿 없음" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -131,7 +133,10 @@ jobs:
 
       - name: Start image and check health
         run: |
-          docker run -d --name app -p 8080:8080 app:${{ github.sha }}
+          # 배포 설정 파일이 있으면 서버(node 사용자)가 읽을 수 있는지 본다 (12-16: 못 읽어서 조용히 예시 AI로 뜬 적 있음)
+          docker run --rm --entrypoint sh app:${{ github.sha }} -c 'test ! -e deploy.env || test -r deploy.env'
+          # 여기서는 배포 설정을 쓰지 않는다 (검사 때마다 배포 DB · Gemini를 건드리지 않게). 실제 연결은 배포 뒤 팀 주소에서 확인
+          docker run -d --name app -p 8080:8080 -e DOTENV_CONFIG_PATH=/dev/null app:${{ github.sha }}
           for i in $(seq 1 60); do
             curl -fs http://localhost:8080/team5/common/health | jq -e '.status == "ok" and .database == "up"' && exit 0
             sleep 2
@@ -176,6 +181,7 @@ jobs:
         env:
           DEPLOY_URL: ${{ vars.DEV_DEPLOY_URL || 'https://daelim.minq.live/_cd/team5' }}
           DEPLOY_TOKEN: ${{ secrets.DEV_DEPLOY_TOKEN }}
+          EXPECT_AI: ${{ steps.deploycfg.outputs.ai || 'mock' }}
         run: |
           set -euo pipefail
           [[ "$DEPLOY_URL" == "https://daelim.minq.live/_cd/$REGISTRY_NAMESPACE" ]]
@@ -186,6 +192,8 @@ jobs:
           jq -e '.status == "deployed" or .status == "unchanged"' result.json
           curl --silent --show-error --fail "https://daelim.minq.live/$REGISTRY_NAMESPACE/common/health" > health.json
           jq -e '.status == "ok" and .database == "up"' health.json
+          # 중계 설정을 넣었는데 예시 AI로 떠 있으면 실패로 알린다 (초록불인데 실제로는 mock인 일을 막기)
+          jq -e --arg ai "$EXPECT_AI" '.aiMode == $ai' health.json || { echo "::error::팀 주소 aiMode가 $EXPECT_AI가 아닙니다"; exit 1; }
           echo "### 배포 완료: https://daelim.minq.live/$REGISTRY_NAMESPACE/ (aiMode: $(jq -r .aiMode health.json))" >> "$GITHUB_STEP_SUMMARY"
 
   # main에 합칠 때: 이미지를 main 태그로 올리고, 배포 설명서(kustomization)에 digest를 적는다 (Argo CD용, 준비 중).
