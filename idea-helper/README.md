@@ -105,6 +105,43 @@ Supabase는 **DB(PostgreSQL + pgvector)로만** 씁니다. 서버 코드는 그�
 - 무료 프로젝트는 오래 쓰지 않으면 일시 정지됩니다. **발표 며칠 전에 대시보드에서 상태를 확인**하세요.
 - 다시 내장 DB로 돌아가려면 `DATABASE_URL` 줄을 지우거나 주석 처리하면 됩니다(인터넷이 안 될 때 비상용).
 
+## 수업 배포본(팀 주소)에 실제 AI · DB 연결하기
+
+수업 배포는 이미지만 넘기고 실행할 때 환경 변수를 넣을 수 없어서, 그냥 두면 예시 AI + 컨테이너 안 DB(다시 배포하면 초기화)로 돕니다.
+Gemini 키와 DB 관리자 비밀번호는 이미지에 넣지 않고, **새도 피해가 작은 값만** 넣어 우회합니다.
+
+```
+브라우저 → 팀 주소 컨테이너(서버) ──x-relay-token──▶ Supabase 중계 함수 ai-relay ──Gemini 키──▶ Gemini
+                              └──배포 전용 계정 team5_deploy──▶ Supabase DB (team5_deploy 스키마만)
+```
+
+| 이미지에 들어가는 값 | 새면 할 수 있는 것 | 막는 법 |
+|---|---|---|
+| 중계 토큰 `AI_RELAY_TOKEN` | 우리 모델로 글 만들기 · 임베딩 (다른 모델 · 기능은 403, 답 길이 제한) | Supabase에서 `RELAY_TOKEN`만 바꾸면 끝. Gemini는 선불 크레딧 · 자동 충전 꺼짐 |
+| 배포 DB 주소 (`team5_deploy` 계정) | 배포본 데이터(`team5_deploy` 스키마)만. 로컬 시연 데이터(public)는 못 읽음 | `DROP ROLE` 한 줄 |
+
+Actions가 dev 배포 때만 `server/deploy.env`를 만들어 이미지에 넣습니다(`.github/workflows/ci.yaml`의 'Write deploy settings'). 값이 없으면 예전처럼 예시 AI로 배포됩니다.
+
+**처음 한 번 설정 (비밀값은 직접 넣기)**
+
+임의 값 만들기(PowerShell, 영문 · 숫자 64자):
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RNGCryptoServiceProvider]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join ''
+```
+
+1. **중계 함수** (Supabase 대시보드)
+   1. Edge Functions → Deploy a new function → Via Editor → 이름 `ai-relay` → [`supabase/functions/ai-relay/index.ts`](supabase/functions/ai-relay/index.ts) 내용을 붙여 넣고 Deploy
+   2. 함수 설정에서 **Enforce JWT verification(Verify JWT)을 끈다**
+   3. Edge Functions → Secrets: `GEMINI_API_KEY`(server/.env와 같은 키), `RELAY_TOKEN`(위 명령으로 만든 값)
+   4. 함수 주소 `https://<프로젝트ID>.supabase.co/functions/v1/ai-relay`를 적어 둔다
+2. **배포 전용 DB 계정** (Supabase SQL Editor): [`supabase/deploy-db.sql`](supabase/deploy-db.sql)의 비밀번호 한 곳을 위 명령으로 만든 값으로 바꿔 실행 → 마지막 확인 두 칸이 모두 `false`
+3. **GitHub** (저장소 Settings → Environments → `dev`)
+   - Secret `AI_RELAY_TOKEN` = 1-3의 `RELAY_TOKEN`과 같은 값
+   - Secret `DEPLOY_DATABASE_URL` = `postgresql://team5_deploy.<프로젝트ID>:<2의 비밀번호>@<Session pooler 호스트>:5432/postgres`
+   - Variable `AI_RELAY_URL` = 1-4의 함수 주소 (비밀값 아님)
+4. dev에 push하면 배포 → `https://daelim.minq.live/team5/common/health`의 `aiMode`가 `gemini`면 성공. 첫 배포 때 배포본 DB에 단어를 넣고 단어 벡터(2,311개)를 계산합니다(몇 분, Gemini 임베딩 사용).
+
 ## 발표 시연
 
 [팀원_안내.md의 '1. 시연 가이드'](팀원_안내.md#1-시연-가이드)에 준비 순서 · 시연 시나리오 · 문제 대처를 정리했습니다.

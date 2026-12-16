@@ -64,8 +64,12 @@ const normalize = (v: number[]) => {
 };
 
 export function createGemini(cfg: Config['gemini'], dim: number): AiProvider {
-  const base = 'https://generativelanguage.googleapis.com/v1beta/models';
-  const headers = { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey };
+  // 키가 없고 중계 주소가 있으면 중계 함수로 보낸다. 중계 함수가 같은 경로(/모델:메서드)를 받아 키를 붙여 넘긴다
+  const viaRelay = !cfg.apiKey && !!cfg.relayUrl;
+  const base = viaRelay ? cfg.relayUrl : 'https://generativelanguage.googleapis.com/v1beta/models';
+  const headers: Record<string, string> = viaRelay
+    ? { 'content-type': 'application/json', 'x-relay-token': cfg.relayToken }
+    : { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey };
   /** 하루 한도에 걸린 모델과 다시 쓸 수 있는 시각 */
   const exhaustedUntil = new Map<string, number>();
 
@@ -274,5 +278,6 @@ export function createMock(dim: number): AiProvider & { calls: { idea: number; r
 }
 
 export function createAi(cfg: Config): AiProvider {
-  return cfg.gemini.apiKey ? createGemini(cfg.gemini, cfg.embedDim) : createMock(cfg.embedDim);
+  const { apiKey, relayUrl, relayToken } = cfg.gemini;
+  return apiKey || (relayUrl && relayToken) ? createGemini(cfg.gemini, cfg.embedDim) : createMock(cfg.embedDim);
 }

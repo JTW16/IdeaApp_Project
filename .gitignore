@@ -32,3 +32,6 @@ Thumbs.db
 *.jks
 *.p8
 *.p12
+
+# 배포 때 Actions가 만드는 파일 (중계 토큰 · 배포 DB 주소)
+idea-helper/server/deploy.env

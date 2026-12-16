@@ -17,7 +17,7 @@ if (config.jwtSecret === 'dev-only-secret-change-me' && process.env.NODE_ENV ===
 const app = await buildApp({ config, db, ai });
 await app.listen({ port: config.port, host: config.host });
 console.log(`\n아이디어 보조 어플 서버: http://localhost:${config.port}`);
-console.log(`DB: ${db.kind === 'pglite' ? `내장 PostgreSQL (PGlite, ${config.pgliteDir})` : `외부 PostgreSQL (${new URL(config.databaseUrl).hostname})`} · AI: ${ai.name === 'mock' ? '예시 모드 (GEMINI_API_KEY 없음)' : `Gemini ${config.gemini.model}`}\n`);
+console.log(`DB: ${db.kind === 'pglite' ? `내장 PostgreSQL (PGlite, ${config.pgliteDir})` : `외부 PostgreSQL (${new URL(config.databaseUrl).hostname})`} · AI: ${ai.name === 'mock' ? '예시 모드 (GEMINI_API_KEY 없음)' : `Gemini ${config.gemini.model}${config.gemini.apiKey ? '' : ` (중계: ${new URL(config.gemini.relayUrl).hostname})`}`}\n`);
 
 // 단어 벡터는 백그라운드에서 계산한다 (무료 한도 때문에 Gemini는 몇 분 걸림). 실패하면 2분 뒤 다시.
 const embedLoop = async () => {

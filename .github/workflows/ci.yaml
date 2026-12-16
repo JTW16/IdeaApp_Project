@@ -1,5 +1,5 @@
 # 자동 검사 (10주차 · 14주차): PR과 push마다 서버 · 앱을 검사하고 결과표를 Actions Summary에 남긴다.
-# 예시(mock) AI와 메모리 DB만 쓰므로 비밀값이 필요 없다.
+# 검사는 예시(mock) AI와 메모리 DB만 쓰므로 비밀값이 필요 없다. dev 배포 설정은 아래 image 작업 참고.
 name: CI
 
 on:
@@ -87,6 +87,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 배포본이 실제 AI · 외부 DB를 쓰게 하는 설정 (dev push 때만). 수업 배포는 실행할 때 환경 변수를 넘길 수 없어서
+      # 이미지에 파일로 넣는다. 그래서 Gemini 키 · DB 관리자 비밀번호는 넣지 않고, 새도 피해가 작은 값만 넣는다:
+      #   AI_RELAY_TOKEN = 중계 함수(Supabase Edge Function, 키는 거기에만) 전용 토큰
+      #   DEPLOY_DATABASE_URL = 배포 전용 DB 계정(자기 스키마만 씀, idea-helper/supabase/deploy-db.sql)
+      # 값이 없으면 파일을 만들지 않고 예전처럼 예시 AI + 컨테이너 안 DB로 배포한다.
+      - name: Write deploy settings (AI relay, DB)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          AI_RELAY_URL: ${{ vars.AI_RELAY_URL }}
+          AI_RELAY_TOKEN: ${{ secrets.AI_RELAY_TOKEN }}
+          DEPLOY_DATABASE_URL: ${{ secrets.DEPLOY_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          f=idea-helper/server/deploy.env
+          umask 077
+          : > "$f"
+          if [ -n "$AI_RELAY_URL" ] && [ -n "$AI_RELAY_TOKEN" ]; then
+            printf 'AI_RELAY_URL="%s"\nAI_RELAY_TOKEN="%s"\nEMBED_BATCH=100\nEMBED_PAUSE_MS=1000\n' "$AI_RELAY_URL" "$AI_RELAY_TOKEN" >> "$f"
+            echo "- AI: 중계 함수로 Gemini 사용" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- AI: 예시(mock) — AI_RELAY_URL 변수 · AI_RELAY_TOKEN 시크릿 없음" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$DEPLOY_DATABASE_URL" ]; then
+            printf 'DATABASE_URL="%s"\n' "$DEPLOY_DATABASE_URL" >> "$f"
+            echo "- DB: 배포 전용 계정(외부 PostgreSQL)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- DB: 컨테이너 안 PGlite — DEPLOY_DATABASE_URL 시크릿 없음" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          [ -s "$f" ] || rm "$f"
+
       # PR에서도 이미지가 만들어지는지는 확인한다 (올리지는 않음)
       # 12-11 배포 실패 대응: 새 Docker는 이미지에 출처 증명(attestation)을 붙여 '묶음'(manifest list)으로 만든다.
       # 수업 레지스트리가 이 묶음을 400으로 거절해서, 증명 없이 이미지 하나(단일 manifest)로 만든다.
@@ -154,5 +184,6 @@ jobs:
             -H "Authorization: Bearer $DEPLOY_TOKEN" -H 'Content-Type: application/json' \
             --data-binary @request.json "$DEPLOY_URL" > result.json
           jq -e '.status == "deployed" or .status == "unchanged"' result.json
-          curl --silent --show-error --fail "https://daelim.minq.live/$REGISTRY_NAMESPACE/common/health" | jq -e '.status == "ok" and .database == "up"'
-          echo "### 배포 완료: https://daelim.minq.live/$REGISTRY_NAMESPACE/" >> "$GITHUB_STEP_SUMMARY"
+          curl --silent --show-error --fail "https://daelim.minq.live/$REGISTRY_NAMESPACE/common/health" > health.json
+          jq -e '.status == "ok" and .database == "up"' health.json
+          echo "### 배포 완료: https://daelim.minq.live/$REGISTRY_NAMESPACE/ (aiMode: $(jq -r .aiMode health.json))" >> "$GITHUB_STEP_SUMMARY"
